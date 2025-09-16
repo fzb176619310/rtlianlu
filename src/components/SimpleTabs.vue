@@ -9,15 +9,18 @@
     </div>
     <div class="content-wrap">
         <div class="rc-progress" ref="progressEl">
-          <div class="rc-circle"></div>
-          <div class="rc-line"></div>
-          <div class="rc-circle"></div>
-          <div class="rc-line"></div>
-          <div class="rc-circle"></div>
-          <div class="rc-line"></div>
-          <div class="rc-circle"></div>
-          <div class="rc-line"></div>
-          <div class="rc-circle"></div>
+          <template v-for="i in 9" :key="i">
+            <!-- 奇数为圆点（i:1,3,5,7,9 => idx:0..4） -->
+            <div v-if="i % 2 === 1" class="rc-circle" :class="{ 'rc-circle-current': Math.floor((i - 1) / 2) === activeIndex - 1 }">
+              <div v-if="Math.floor((i - 1) / 2) < revealedCircleCount" class="rc-circle-fill"></div>
+              <div v-if="animatingCircleIndex === Math.floor((i - 1) / 2)" class="rc-circle-overlay"></div>
+            </div>
+            <!-- 偶数为连线（i:2,4,6,8 => idx:0..3） -->
+            <div v-else class="rc-line">
+              <div v-if="Math.floor((i - 2) / 2) < revealedLineCount" class="rc-line-fill"></div>
+              <div v-if="animatingLineIndex === Math.floor((i - 2) / 2)" class="rc-line-overlay"></div>
+            </div>
+          </template>
         </div>
     </div>
     <div class="actions">
@@ -43,6 +46,10 @@ const demoSteps = [
 const stepStates = ref(['start','start','start','start','start']);
 const isAdvancing = ref(false);
 const leavingIndex = ref(null);
+const animatingLineIndex = ref(null);
+const animatingCircleIndex = ref(null);
+const revealedCircleCount = ref(1); // 初始显示第1个大圆
+const revealedLineCount = ref(0);   // 初始无粗线
 
 function shouldBlink(i) {
   // 当前激活标签且仍处于 start 状态时闪烁
@@ -79,6 +86,7 @@ function prevStep() {
     setTimeout(() => { if (leavingIndex.value === prev) leavingIndex.value = null; }, 240);
     activeIndex.value -= 1;
     nextTick(() => computeLayout());
+    // 保持“出现后不消失”，不减少 revealed 计数
   }
 }
 
@@ -88,9 +96,17 @@ function nextStep() {
   const idx = activeIndex.value - 1;
   isAdvancing.value = true;
   stepStates.value[idx] = 'done';
+  // 1. 先播放连线覆盖动画（idx: 当前圆到下一个圆之间的线）
+  animatingLineIndex.value = idx;
   nextTick(() => {
     computeLayout();
+    // 线段动画时长与 rc-line-overlay 的动画保持一致（≈220ms），给一点余量
     setTimeout(() => {
+      // 将该线段标记为持久出现
+      revealedLineCount.value = Math.max(revealedLineCount.value, idx + 1);
+      // 2. 连线完成后，播放下一个圆的覆盖动画
+      animatingCircleIndex.value = idx + 1;
+      // 3. 同步进行标签切换过渡
       const prev = activeIndex.value;
       leavingIndex.value = prev;
       setTimeout(() => { if (leavingIndex.value === prev) leavingIndex.value = null; }, 240);
@@ -99,7 +115,14 @@ function nextStep() {
         computeLayout();
         isAdvancing.value = false;
       });
-    }, 600);
+      // 清理动画索引
+      setTimeout(() => {
+        if (animatingLineIndex.value === idx) animatingLineIndex.value = null;
+        if (animatingCircleIndex.value === idx + 1) animatingCircleIndex.value = null;
+      }, 260);
+      // 将下一个圆标记为持久出现
+      revealedCircleCount.value = Math.max(revealedCircleCount.value, idx + 2);
+    }, 240);
   });
 }
 
@@ -312,12 +335,84 @@ watch(() => stepStates.value, () => nextTick(() => computeLayout()), { deep: tru
   border-radius: 50%;
   background-color: #d1d5db;
   flex: 0 0 auto;
+  position: relative;
 }
 
 .rc-line {
   height: 2px;
   background-color: #d1d5db;
   flex: 1;
+  position: relative;
+}
+
+/* 覆盖动画元素 */
+.rc-circle-overlay {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #7c3aed; /* 主色，可按需改为变量 */
+  transform: translate(-50%, -50%) scale(0);
+  animation: circleGrow 220ms ease-out forwards;
+}
+
+/* 当前步骤的大圆外观（静态覆盖感） */
+.rc-circle.rc-circle-current::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 18px; /* 放大当前步骤大圆 */
+  height: 18px;
+  border-radius: 50%;
+  background: #7c3aed;
+  transform: translate(-50%, -50%);
+}
+
+.rc-line-overlay {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  height: 6px; /* 更粗的线覆盖灰线 */
+  background: #7c3aed;
+  border-radius: 3px;
+  transform: translateY(-50%);
+  width: 0%;
+  animation: lineExpand 220ms ease-out forwards;
+}
+
+/* 出现后持久存在的覆盖层 */
+.rc-circle-fill {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #7c3aed;
+  transform: translate(-50%, -50%);
+}
+
+.rc-line-fill {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  height: 6px;
+  background: #7c3aed;
+  /* border-radius: 3px; */
+  transform: translateY(-50%);
+  width: 100%;
+}
+
+@keyframes circleGrow {
+  0% { transform: translate(-50%, -50%) scale(0); opacity: 0.6; }
+  70% { transform: translate(-50%, -50%) scale(1.75); opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(1.5); opacity: 1; }
+}
+
+@keyframes lineExpand {
+  0% { width: 0%; }
+  100% { width: 100%; }
 }
 
 /* 文字闪烁动画，仅在激活标签上轻微闪动一次 */
