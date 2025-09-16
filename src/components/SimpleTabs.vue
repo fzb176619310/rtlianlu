@@ -14,6 +14,18 @@
             <div v-if="i % 2 === 1" class="rc-circle" :class="{ 'rc-circle-current': Math.floor((i - 1) / 2) === activeIndex - 1 }">
               <div v-if="Math.floor((i - 1) / 2) < revealedCircleCount" class="rc-circle-fill"></div>
               <div v-if="animatingCircleIndex === Math.floor((i - 1) / 2)" class="rc-circle-overlay"></div>
+              <div v-if="Math.floor((i - 1) / 2) === activeIndex - 1" class="rc-fca-host" :style="fcaStyle">
+                <FullCircleAnimation
+                  :ref="el => setFcaRef(Math.floor((i - 1) / 2), el)"
+                  :totalDuration="1500"
+                  color="#7c3aed"
+                  :strokeWidth="18"
+                  :imageSrc="frames[Math.floor((i - 1) / 2)]"
+                  :imageSize="fcaSize"
+                  :width="fcaSize"
+                  :height="fcaSize"
+                />
+              </div>
             </div>
             <!-- 偶数为连线（i:2,4,6,8 => idx:0..3） -->
             <div v-else class="rc-line">
@@ -32,6 +44,7 @@
 
 <script setup>
 import { onMounted, onBeforeUnmount, ref, nextTick, watch } from 'vue';
+import FullCircleAnimation from './FullCircleAnimation.vue';
 
 const activeIndex = ref(1);
 const demoSteps = [
@@ -65,6 +78,24 @@ const tabBoxEls = ref([]);
 const tabEls = ref([]);
 const tabsEl = ref(null);
 const progressEl = ref(null);
+const fcaRefs = ref([null, null, null, null, null]);
+function setFcaRef(idx, el) { fcaRefs.value[idx] = el }
+
+// 帧图资源：frame1~frame5
+const frames = [
+  new URL('../assets/images/frame1.png', import.meta.url).href,
+  new URL('../assets/images/frame2.png', import.meta.url).href,
+  new URL('../assets/images/frame3.png', import.meta.url).href,
+  new URL('../assets/images/frame4.png', import.meta.url).href,
+  new URL('../assets/images/frame5.png', import.meta.url).href,
+];
+
+// FullCircleAnimation 尺寸，保持与大圆一致
+const fcaSize = 60;
+const fcaStyle = {
+  width: fcaSize + 'px',
+  height: fcaSize + 'px'
+};
 
 const tabLayouts = ref([{ left: 0, width: 0 }, { left: 0, width: 0 }, { left: 0, width: 0 }, { left: 0, width: 0 }, { left: 0, width: 0 }]);
 
@@ -106,6 +137,9 @@ function nextStep() {
       revealedLineCount.value = Math.max(revealedLineCount.value, idx + 1);
       // 2. 连线完成后，播放下一个圆的覆盖动画
       animatingCircleIndex.value = idx + 1;
+      // 同步触发当前和下一步的 FullCircleAnimation
+      try { fcaRefs.value[idx]?.startAnimation?.() } catch (e) {}
+      try { fcaRefs.value[idx + 1]?.startAnimation?.() } catch (e) {}
       // 3. 同步进行标签切换过渡
       const prev = activeIndex.value;
       leavingIndex.value = prev;
@@ -368,6 +402,18 @@ watch(() => stepStates.value, () => nextTick(() => computeLayout()), { deep: tru
   border-radius: 50%;
   background: #7c3aed;
   transform: translate(-50%, -50%);
+}
+
+/* FullCircleAnimation 容器，覆盖在大圆上方 */
+.rc-fca-host {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 120px;
+  height: 120px;
+  pointer-events: none; /* 不影响点击 */
+  z-index: 3;
 }
 
 .rc-line-overlay {

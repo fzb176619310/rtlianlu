@@ -1,16 +1,30 @@
 <template>
   <div class="animation-container">
-    <svg width="300" height="300" viewBox="0 0 300 300" class="animation-svg">
+    <svg :width="props.width" :height="props.height" viewBox="0 0 300 300" class="animation-svg">
+      <!-- 圆心白色底 -->
+      <circle
+        cx="150"
+        cy="150"
+        :r="innerRadius"
+        fill="white"
+      />
+      <!-- 用于裁剪中心图片的圆形裁剪区域 -->
+      <defs>
+        <clipPath :id="clipId" clipPathUnits="userSpaceOnUse">
+          <circle cx="150" cy="150" :r="innerRadius" />
+        </clipPath>
+      </defs>
       <!-- 可选中心图片（作为背景，线条绘制在上层） -->
       <image
         v-if="props.imageSrc"
         :href="props.imageSrc"
         :x="imageX"
         :y="imageY"
-        :width="props.imageSize"
-        :height="props.imageSize"
+        :width="displayImageSize"
+        :height="displayImageSize"
         preserveAspectRatio="xMidYMid meet"
         class="center-image"
+        :clip-path="clipPathUrl"
       />
       <!-- 完整圆圈 - 初始显示然后逆时针消失 -->
       <circle
@@ -66,7 +80,9 @@ const props = defineProps({
   color: { type: String, default: '#3498db' },
   strokeWidth: { type: Number, default: 4 },
   imageSrc: { type: String, default: '' },
-  imageSize: { type: Number, default: 96 }
+  imageSize: { type: Number, default: 96 },
+  width: { type: Number, default: 120 },
+  height: { type: Number, default: 120 }
 })
 
 // 状态
@@ -79,6 +95,9 @@ const shouldStop = ref(false)
 const radius = 80
 const circumference = 2 * Math.PI * radius
 const quarterCircumference = circumference / 4
+
+// 圆心白底半径（略小于描边中心半径，避免溢出）
+const innerRadius = computed(() => radius - props.strokeWidth / 2)
 
 // SVG 路径与变换
 const arcPath = computed(() => {
@@ -102,9 +121,12 @@ const phase5Offset = ref(-circumference)
 const finalArcOffset = computed(() => arcOffset.value + arcDisappearOffset.value)
 const arcTransform = computed(() => `rotate(${arcRotation.value} 150 150)`)
 
-// 图片定位（居中）
-const imageX = computed(() => 150 - props.imageSize / 2)
-const imageY = computed(() => 150 - props.imageSize / 2)
+// 图片放大 2 倍并保持居中，超出通过裁剪隐藏
+const displayImageSize = computed(() => props.imageSize * 2)
+const imageX = computed(() => 150 - displayImageSize.value / 2)
+const imageY = computed(() => 150 - displayImageSize.value / 2)
+const clipId = `circle-clip-${Math.random().toString(36).slice(2)}`
+const clipPathUrl = computed(() => `url(#${clipId})`)
 
 // 线性动画工具（匀速）
 const animateLinear = (start, end, duration, onUpdate) => {
@@ -223,14 +245,6 @@ defineExpose({ startAnimation, stop, resetAnimation, isAnimating })
 </script>
 
 <style scoped>
-.animation-container {
-  background: white;
-  border-radius: 15px;
-  padding: 30px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
-  margin-bottom: 30px;
-}
-
 .animation-svg {
   filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.1));
 }
@@ -239,6 +253,9 @@ defineExpose({ startAnimation, stop, resetAnimation, isAnimating })
 .quarter-arc,
 .phase5-circle {
   transition: none;
+}
+.center-image{
+  background: white;
 }
 </style>
 
